@@ -125,24 +125,74 @@ function Sub({ children }: { children: ReactNode }) {
   );
 }
 
-/** Section wrapper that fades in as it enters the viewport. */
+/**
+ * Scroll-linked section.
+ *
+ * The previous version faded the whole block in once and then froze, so
+ * every section travelled at exactly scroll speed — flat, and each
+ * boundary read as a hard cut. Now two things happen continuously as the
+ * section crosses the screen:
+ *
+ *   1. The content drifts against the section background, so foreground
+ *      and background move at different rates. That difference is what
+ *      the eye reads as depth.
+ *   2. The section dims on the way in and on the way out, so neighbours
+ *      overlap in attention instead of switching abruptly.
+ */
 function Section({
   children,
   className = "",
+  /** Set false for full-bleed sections that own their own motion. */
+  drift = true,
 }: {
   children: ReactNode;
   className?: string;
+  drift?: boolean;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  const reduced = useReducedMotion();
+
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start end", "end start"],
+  });
+
+  const smooth = useSpring(scrollYProgress, {
+    stiffness: 110,
+    damping: 30,
+    restDelta: 0.001,
+  });
+
+  // Dim late and gently — a section is only faded once it is clearly on
+  // its way out. Anything heavier reads as a rendering fault on a phone
+  // in daylight rather than as depth.
+  const opacity = useTransform(smooth, [0, 0.14, 0.86, 1], [0, 1, 1, 0.55]);
+  const y = useTransform(smooth, [0, 1], drift ? [32, -32] : [0, 0]);
+
+  if (reduced) {
+    return (
+      <section ref={ref} className={className}>
+        {children}
+      </section>
+    );
+  }
+
   return (
     <motion.section
+      ref={ref}
+      // Keeps the <noscript> safety net in layout.tsx covering sections —
+      // their opacity now starts at 0 from a MotionValue, not a variant.
       data-reveal
-      initial={{ opacity: 0, y: 26 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12, margin: "0px 0px -6% 0px" }}
-      transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
       className={className}
+      style={{ opacity }}
     >
-      {children}
+      {/*
+       * Only wrap when drifting. A transformed wrapper becomes the
+       * containing block for absolutely-positioned children, which would
+       * re-anchor the full-bleed background photos in the quote and
+       * closing sections.
+       */}
+      {drift ? <motion.div style={{ y }}>{children}</motion.div> : children}
     </motion.section>
   );
 }
@@ -661,7 +711,7 @@ export default function Invitation({
         }`}
       >
         {/* Quote */}
-        <Section className={`${sectionPad} relative overflow-hidden text-center`}>
+        <Section drift={false} className={`${sectionPad} relative overflow-hidden text-center`}>
           <Parallax speed={0.3} className="absolute inset-x-0 -inset-y-[16%] z-0 opacity-15">
             <Image
               src={unsplash(data.photos.quote, 800)}
@@ -754,7 +804,7 @@ export default function Invitation({
         </Section>
 
         {/* Countdown */}
-        <Section className={`${sectionPad} ${t.pattern ? "inv-kawung" : "inv-panel-2"}`}>
+        <Section className={`${sectionPad} inv-seam ${t.pattern ? "inv-kawung" : "inv-panel-2"}`}>
           <Orn>Save The Date</Orn>
           <Title plain="Menuju hari" accent="bahagia" />
           <Sub>{data.dateLabel}</Sub>
@@ -820,7 +870,7 @@ export default function Invitation({
 
         {/* Adat ceremonies */}
         {data.ceremonies && (
-          <Section className={`${sectionPad} inv-kawung`}>
+          <Section className={`${sectionPad} inv-seam inv-kawung`}>
             <Orn>Urut-urutan</Orn>
             <Title plain="Tata cara" accent="adat" />
             <Sub>Rangkaian upacara yang kami laksanakan menurut adat Jawa</Sub>
@@ -856,7 +906,7 @@ export default function Invitation({
         )}
 
         {/* Story */}
-        <Section className={`${sectionPad} ${t.pattern ? "" : "inv-panel-2"}`}>
+        <Section className={`${sectionPad} inv-seam ${t.pattern ? "" : "inv-panel-2"}`}>
           <Orn>Our Story</Orn>
           <Title plain="Perjalanan" accent="kami" />
           <Sub>Bagian yang paling kami ingat dari jalan panjang ini</Sub>
@@ -872,7 +922,7 @@ export default function Invitation({
         </Section>
 
         {/* RSVP */}
-        <Section className={`${sectionPad} ${t.pattern ? "inv-kawung" : "inv-panel-2"}`}>
+        <Section className={`${sectionPad} inv-seam ${t.pattern ? "inv-kawung" : "inv-panel-2"}`}>
           <Orn>RSVP</Orn>
           <Title
             plain={data.words.attend.split(" ")[0]}
@@ -922,7 +972,10 @@ export default function Invitation({
         </Section>
 
         {/* Closing */}
-        <Section className="relative overflow-hidden py-[clamp(72px,15vw,116px)] text-center">
+        <Section
+          drift={false}
+          className="relative overflow-hidden py-[clamp(72px,15vw,116px)] text-center"
+        >
           <Parallax speed={0.26} className="absolute inset-x-0 -inset-y-[14%] z-0 opacity-30">
             <Image
               src={unsplash(data.photos.closing, 800)}

@@ -326,6 +326,31 @@ html.lenis body {
   border-top: 0;
 }
 
+/*
+ * Seam between two sections of different colour. Rather than matching
+ * the next background exactly (which breaks on the patterned Kirana
+ * sections), it bleeds the theme's base tone upward — darkening on dark
+ * themes, lightening on light ones. Either way the hard cut disappears.
+ */
+.inv-seam {
+  position: relative;
+}
+.inv-seam::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 68px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--i-bg) 60%, transparent)
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
 /* Invitation section ornament */
 .inv-orn {
   display: flex;
