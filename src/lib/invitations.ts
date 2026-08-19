@@ -26,6 +26,12 @@ export type Theme = {
   gallery: "mosaic" | "rail";
   /** Offer a light/dark switch. */
   themeToggle: boolean;
+  /**
+   * Ambient particles drifting behind the content.
+   * "dust" = slow gold shimmer, "petals" = falling blossom,
+   * "none" = deliberate restraint (Editorial earns its calm).
+   */
+  ambient: "dust" | "petals" | "none";
 };
 
 export type Person = {
@@ -189,6 +195,7 @@ export const INVITATIONS: Invitation[] = [
       script: false,
       gallery: "mosaic",
       themeToggle: false,
+      ambient: "dust",
     },
   },
 
@@ -287,6 +294,7 @@ export const INVITATIONS: Invitation[] = [
       script: true,
       gallery: "mosaic",
       themeToggle: false,
+      ambient: "petals",
     },
   },
 
@@ -400,6 +408,7 @@ export const INVITATIONS: Invitation[] = [
       script: false,
       gallery: "mosaic",
       themeToggle: false,
+      ambient: "dust",
     },
   },
 
@@ -499,6 +508,7 @@ export const INVITATIONS: Invitation[] = [
       script: false,
       gallery: "rail",
       themeToggle: true,
+      ambient: "none",
     },
     themeDark: {
       bg: "#121110",

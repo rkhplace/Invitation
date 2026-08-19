@@ -3,30 +3,114 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  useScroll,
+  useSpring,
+  useTransform,
+  type Variants,
+} from "motion/react";
 import { setScrollLocked, releaseScrollLock, scrollTo } from "@/lib/smooth";
 import { unsplash, type Invitation as Inv } from "@/lib/invitations";
+import Ambient from "@/components/motion/Ambient";
+import MaskReveal from "@/components/motion/MaskReveal";
+import Parallax from "@/components/motion/Parallax";
 import Countdown from "./Countdown";
 import Gallery from "./Gallery";
 import Rsvp from "./Rsvp";
 import CopyRow from "./CopyRow";
 
+const EASE = [0.16, 1, 0.3, 1] as const;
+
+/* Cover choreography — content staggers in, then the whole panel
+   rises like a curtain to hand the guest over to the invitation. */
+const coverStage: Variants = {
+  hidden: { clipPath: "inset(0% 0% 0% 0%)" },
+  visible: {
+    clipPath: "inset(0% 0% 0% 0%)",
+    transition: { staggerChildren: 0.11, delayChildren: 0.2 },
+  },
+  exit: {
+    clipPath: "inset(0% 0% 100% 0%)",
+    transition: { duration: 1, ease: [0.76, 0, 0.24, 1], delay: 0.34 },
+  },
+};
+
+const coverItem: Variants = {
+  hidden: { opacity: 0, y: 26 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.85, ease: EASE } },
+  exit: { opacity: 0, y: -22, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } },
+};
+
 /* ---------------- small pieces ---------------- */
 
+/** Section eyebrow whose rules draw outward from the label. */
 function Orn({ children }: { children: ReactNode }) {
-  return <p className="inv-orn">{children}</p>;
+  const rule = {
+    hidden: { scaleX: 0 },
+    show: { scaleX: 1, transition: { duration: 0.8, ease: EASE } },
+  };
+
+  return (
+    <motion.p
+      className="mb-5 flex items-center justify-center gap-3.5 text-[0.6rem] uppercase tracking-[0.3em]"
+      style={{ color: "var(--i-accent)" }}
+      initial="hidden"
+      whileInView="show"
+      viewport={{ once: true, amount: 0.8 }}
+      transition={{ staggerChildren: 0.05 }}
+    >
+      <motion.span
+        variants={rule}
+        className="h-px w-10 origin-right bg-current opacity-50"
+      />
+      <motion.span variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }}>
+        {children}
+      </motion.span>
+      <motion.span
+        variants={rule}
+        className="h-px w-10 origin-left bg-current opacity-50"
+      />
+    </motion.p>
+  );
 }
 
+/** Heading that rises out of a mask, one line at a time. */
 function Title({ plain, accent }: { plain: string; accent?: string }) {
+  const reduced = useReducedMotion();
+  const line: Variants = {
+    hidden: { y: reduced ? "0%" : "110%" },
+    show: { y: "0%", transition: { duration: 0.9, ease: EASE } },
+  };
+
   return (
-    <h2 className="mb-2 text-center font-serif text-[clamp(1.9rem,7.5vw,2.6rem)] font-normal leading-tight">
-      {plain}{" "}
+    <motion.h2
+      data-line-reveal
+      className="mb-2 text-center font-serif text-[clamp(1.9rem,7.5vw,2.6rem)] font-normal leading-tight"
+      initial="hidden"
+      whileInView="show"
+      viewport={{ once: true, amount: 0.6 }}
+      transition={{ staggerChildren: 0.08 }}
+    >
+      <span className="block overflow-hidden pb-[0.06em]">
+        <motion.span className="block" variants={line}>
+          {plain}
+        </motion.span>
+      </span>
       {accent && (
-        <em className="italic" style={{ color: "var(--i-accent)" }}>
-          {accent}
-        </em>
+        <span className="block overflow-hidden pb-[0.06em]">
+          <motion.span
+            className="block italic"
+            variants={line}
+            style={{ color: "var(--i-accent)" }}
+          >
+            {accent}
+          </motion.span>
+        </span>
       )}
-    </h2>
+    </motion.h2>
   );
 }
 
@@ -60,6 +144,58 @@ function Section({
     >
       {children}
     </motion.section>
+  );
+}
+
+/** Story timeline whose spine draws itself as the section scrolls past. */
+function StoryTimeline({ story }: { story: Inv["story"] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start 82%", "end 65%"],
+  });
+  const scaleY = useSpring(scrollYProgress, { stiffness: 90, damping: 26 });
+
+  return (
+    <div ref={ref} className="relative pl-7">
+      <motion.div
+        className="absolute bottom-2 left-[5px] top-2 w-px origin-top"
+        style={{
+          background: "linear-gradient(var(--i-accent), transparent)",
+          scaleY: reduced ? 1 : scaleY,
+        }}
+      />
+      {story.map((s, i) => (
+        <motion.div
+          key={s.year}
+          className="relative pb-7"
+          initial={{ opacity: 0, x: -14 }}
+          whileInView={{ opacity: 1, x: 0 }}
+          viewport={{ once: true, amount: 0.6 }}
+          transition={{ duration: 0.65, delay: i * 0.05, ease: EASE }}
+        >
+          <motion.span
+            className="absolute -left-7 top-2 h-[11px] w-[11px] rounded-full border"
+            style={{ background: "var(--i-panel)", borderColor: "var(--i-accent)" }}
+            initial={{ scale: 0 }}
+            whileInView={{ scale: 1 }}
+            viewport={{ once: true, amount: 0.6 }}
+            transition={{ duration: 0.45, delay: i * 0.05 + 0.15, ease: [0.34, 1.56, 0.64, 1] }}
+          />
+          <b
+            className="mb-1 block text-[0.62rem] uppercase tracking-[0.26em]"
+            style={{ color: "var(--i-accent)" }}
+          >
+            {s.year}
+          </b>
+          <h5 className="mb-1 font-serif text-[1.3rem] font-normal">{s.title}</h5>
+          <p className="text-[0.89rem]" style={{ color: "var(--i-muted)" }}>
+            {s.text}
+          </p>
+        </motion.div>
+      ))}
+    </div>
   );
 }
 
@@ -111,6 +247,13 @@ export default function Invitation({
   const [musicOn, setMusicOn] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
   const reduced = useReducedMotion();
+
+  const { scrollYProgress } = useScroll();
+  const readProgress = useSpring(scrollYProgress, {
+    stiffness: 200,
+    damping: 40,
+    restDelta: 0.001,
+  });
 
   const base = data.theme;
   const isWide = base.layout === "wide";
@@ -188,7 +331,7 @@ export default function Invitation({
   const shapeClass = t.frame === "arch" ? "frame-arch" : "frame-gunungan";
 
   const guestBlock = (
-    <>
+    <motion.div variants={coverItem}>
       <small
         className="mb-2 block text-[0.6rem] uppercase tracking-[0.22em]"
         style={{ color: "var(--i-muted)" }}
@@ -198,10 +341,35 @@ export default function Invitation({
       <b className="mb-5 block text-balance font-serif text-[1.35rem] font-normal leading-snug">
         {guestName ?? "Tamu Undangan"}
       </b>
-      <motion.button whileTap={{ scale: 0.96 }} onClick={open} className="inv-btn inv-btn-solid">
-        Buka Undangan
-      </motion.button>
-    </>
+      {/*
+       * A slow expanding ring draws the thumb to the one thing to press.
+       * This used to animate box-shadow with var(--i-accent) in the
+       * keyframes — Framer cannot interpolate a CSS variable there, so it
+       * silently resolved to "none". A real element is both visible and
+       * cheaper to animate.
+       */}
+      <span className="relative inline-flex">
+        {!reduced && (
+          <motion.span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-full border"
+            style={{ borderColor: "var(--i-accent)" }}
+            // Explicit resting state — without it the ring sits at full
+            // opacity during the 1.4s delay, then snaps.
+            initial={{ scale: 1, opacity: 0 }}
+            animate={{ scale: [1, 1.28], opacity: [0.55, 0] }}
+            transition={{ duration: 2.1, repeat: Infinity, ease: "easeOut", delay: 1.4 }}
+          />
+        )}
+        <motion.button
+          onClick={open}
+          className="inv-btn inv-btn-solid relative"
+          whileTap={{ scale: 0.95 }}
+        >
+          Buka Undangan
+        </motion.button>
+      </span>
+    </motion.div>
   );
 
   return (
@@ -227,6 +395,22 @@ export default function Invitation({
         </motion.button>
       )}
 
+      {/* Reading progress — a long invitation benefits from a sense of place. */}
+      {opened && (
+        <motion.div
+          aria-hidden
+          style={{ scaleX: readProgress, background: "var(--i-accent)" }}
+          className="fixed inset-x-0 top-0 z-[75] h-[2px] origin-left"
+        />
+      )}
+
+      {/* Particles drifting over the whole invitation, not just the cover. */}
+      {opened && (
+        <div className="pointer-events-none fixed inset-0 z-50">
+          <Ambient kind={t.ambient} />
+        </div>
+      )}
+
       {/* ambient backdrop for column layouts */}
       {!isWide && (
         <div aria-hidden className="fixed inset-0 z-0 overflow-hidden">
@@ -245,9 +429,10 @@ export default function Invitation({
         {!opened && (
           <motion.div
             key="cover"
-            initial={{ opacity: 1 }}
-            exit={{ opacity: 0, scale: reduced ? 1 : 1.06 }}
-            transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+            variants={coverStage}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
             /*
              * overflow-y-auto is the fix for short phones: previously the
              * cover was a fixed-height flex centre, so on a 640px screen the
@@ -262,16 +447,37 @@ export default function Invitation({
                 className="grid min-h-svh grid-cols-1 lg:grid-cols-[1.05fr_0.95fr]"
                 style={{ background: t.bg }}
               >
-                <div className="relative h-[34svh] overflow-hidden lg:order-2 lg:h-auto">
-                  <Image
-                    src={unsplash(data.photos.cover, 1200)}
-                    alt=""
-                    fill
-                    priority
-                    sizes="(max-width: 1023px) 100vw, 50vw"
-                    className="object-cover"
-                  />
-                </div>
+                <motion.div
+                  variants={{
+                    hidden: { clipPath: "inset(0% 0% 100% 0%)" },
+                    visible: {
+                      clipPath: "inset(0% 0% 0% 0%)",
+                      transition: { duration: 1.1, ease: EASE },
+                    },
+                    exit: {},
+                  }}
+                  className="relative h-[34svh] overflow-hidden lg:order-2 lg:h-auto"
+                >
+                  <motion.div
+                    className="absolute inset-0"
+                    animate={reduced ? undefined : { scale: [1.03, 1.12] }}
+                    transition={{
+                      duration: 24,
+                      repeat: Infinity,
+                      repeatType: "reverse",
+                      ease: "easeInOut",
+                    }}
+                  >
+                    <Image
+                      src={unsplash(data.photos.cover, 1200)}
+                      alt=""
+                      fill
+                      priority
+                      sizes="(max-width: 1023px) 100vw, 50vw"
+                      className="object-cover"
+                    />
+                  </motion.div>
+                </motion.div>
 
                 <div className="flex flex-col justify-between gap-8 px-[clamp(22px,6vw,64px)] pb-[max(2rem,env(safe-area-inset-bottom))] pt-8 lg:order-1 lg:min-h-svh lg:pt-[clamp(26px,5vw,64px)]">
                   <div
@@ -283,28 +489,39 @@ export default function Invitation({
                   </div>
 
                   <div>
-                    <p
+                    <motion.p
+                      variants={coverItem}
                       className="mb-3 text-[0.62rem] uppercase tracking-[0.34em]"
                       style={{ color: t.accent }}
                     >
                       {data.coverKind}
-                    </p>
+                    </motion.p>
                     <h1 className="text-[clamp(2.6rem,13vw,6.6rem)] font-light leading-[0.96] tracking-[-0.03em]">
-                      {brideFirst}
-                      <em
+                      <span className="block overflow-hidden pb-[0.04em]">
+                        <motion.span className="block" variants={coverItem}>
+                          {brideFirst}
+                        </motion.span>
+                      </span>
+                      <motion.em
+                        variants={coverItem}
                         className="block font-serif text-[0.46em] italic"
                         style={{ color: t.accent }}
                       >
                         {data.words.amp}
-                      </em>
-                      {groomFirst}
+                      </motion.em>
+                      <span className="block overflow-hidden pb-[0.04em]">
+                        <motion.span className="block" variants={coverItem}>
+                          {groomFirst}
+                        </motion.span>
+                      </span>
                     </h1>
-                    <p
+                    <motion.p
+                      variants={coverItem}
                       className="mt-4 text-[0.68rem] uppercase tracking-[0.28em]"
                       style={{ color: t.accentSoft }}
                     >
                       {data.dateLabel}
-                    </p>
+                    </motion.p>
                   </div>
 
                   <div
@@ -320,15 +537,28 @@ export default function Invitation({
               <div
                 className="relative flex min-h-svh w-full max-w-[500px] flex-col items-center justify-center overflow-hidden px-[clamp(24px,7vw,50px)] py-[max(2rem,env(safe-area-inset-top))] text-center sm:mx-auto"
               >
-                <Image
-                  src={unsplash(data.photos.cover, 1000)}
-                  alt=""
-                  fill
-                  priority
-                  sizes="(max-width: 520px) 100vw, 500px"
-                  className="object-cover"
-                />
+                {/* Ken Burns — the cover is never quite still. */}
+                <motion.div
+                  className="absolute inset-0"
+                  animate={reduced ? undefined : { scale: [1.04, 1.16] }}
+                  transition={{
+                    duration: 22,
+                    repeat: Infinity,
+                    repeatType: "reverse",
+                    ease: "easeInOut",
+                  }}
+                >
+                  <Image
+                    src={unsplash(data.photos.cover, 1000)}
+                    alt=""
+                    fill
+                    priority
+                    sizes="(max-width: 520px) 100vw, 500px"
+                    className="object-cover"
+                  />
+                </motion.div>
                 <div className="absolute inset-0" style={{ background: t.coverScrim }} />
+                <Ambient kind={t.ambient} />
 
                 {t.frame === "double" && (
                   <div
@@ -346,7 +576,8 @@ export default function Invitation({
 
                 <div className="relative z-2 w-full py-6">
                   {shaped && (
-                    <div
+                    <motion.div
+                      variants={coverItem}
                       className={`mx-auto mb-5 aspect-3/4 w-[min(132px,34vw)] overflow-hidden border p-1.5 sm:mb-7 sm:w-[min(160px,40vw)] ${shapeClass}`}
                       style={{
                         borderColor: "color-mix(in srgb, var(--i-accent) 50%, transparent)",
@@ -361,33 +592,47 @@ export default function Invitation({
                           className="object-cover"
                         />
                       </div>
-                    </div>
+                    </motion.div>
                   )}
 
-                  <p
+                  <motion.p
+                    variants={coverItem}
                     className="mb-2 text-[0.56rem] uppercase tracking-[0.38em]"
                     style={{ color: t.accent }}
                   >
                     {data.coverKind}
-                  </p>
+                  </motion.p>
+
+                  {/* Each name gets its own mask, so they arrive in sequence. */}
                   <h1
                     className={`${nameFont} text-[clamp(2.3rem,11vw,3.6rem)] font-light leading-[1.04]`}
                   >
-                    {brideFirst}
-                    <span
+                    <span className="block overflow-hidden pb-[0.06em]">
+                      <motion.span className="block" variants={coverItem}>
+                        {brideFirst}
+                      </motion.span>
+                    </span>
+                    <motion.span
+                      variants={coverItem}
                       className="block font-serif text-[0.4em] italic"
                       style={{ color: t.accent }}
                     >
                       {data.words.amp}
+                    </motion.span>
+                    <span className="block overflow-hidden pb-[0.06em]">
+                      <motion.span className="block" variants={coverItem}>
+                        {groomFirst}
+                      </motion.span>
                     </span>
-                    {groomFirst}
                   </h1>
-                  <p
+
+                  <motion.p
+                    variants={coverItem}
                     className="mt-3 text-[0.64rem] uppercase tracking-[0.28em]"
                     style={{ color: "color-mix(in srgb, var(--i-fg) 82%, transparent)" }}
                   >
                     {data.dateLabel}
-                  </p>
+                  </motion.p>
 
                   <div
                     className="mt-6 border-t pt-5"
@@ -395,9 +640,13 @@ export default function Invitation({
                   >
                     {guestBlock}
                   </div>
-                  <p className="mt-4 text-[0.62rem]" style={{ color: t.muted }}>
+                  <motion.p
+                    variants={coverItem}
+                    className="mt-4 text-[0.62rem]"
+                    style={{ color: t.muted }}
+                  >
                     Mohon maaf bila ada kesalahan penulisan nama &amp; gelar
-                  </p>
+                  </motion.p>
                 </div>
               </div>
             )}
@@ -413,7 +662,7 @@ export default function Invitation({
       >
         {/* Quote */}
         <Section className={`${sectionPad} relative overflow-hidden text-center`}>
-          <div className="absolute inset-0 z-0 opacity-15">
+          <Parallax speed={0.3} className="absolute inset-x-0 -inset-y-[16%] z-0 opacity-15">
             <Image
               src={unsplash(data.photos.quote, 800)}
               alt=""
@@ -421,7 +670,7 @@ export default function Invitation({
               sizes="(max-width: 520px) 100vw, 500px"
               className="object-cover"
             />
-          </div>
+          </Parallax>
           <div className="relative z-1">
             <Orn>{t.pattern ? "Atur Pambuka" : "Bismillah"}</Orn>
             <p className="mx-auto mb-4 max-w-[31ch] font-serif text-[1.22rem] italic leading-relaxed sm:text-[1.28rem]">
@@ -442,7 +691,7 @@ export default function Invitation({
           <Title plain="Dengan memohon" accent="rahmat-Nya" />
           <Sub>Kami bermaksud menyelenggarakan syukuran pernikahan putra-putri kami</Sub>
 
-          <div
+          <MaskReveal
             className={`mx-auto mb-9 aspect-3/4 w-[min(300px,84%)] overflow-hidden ${
               shaped ? `${shapeClass} border p-2` : ""
             }`}
@@ -461,7 +710,7 @@ export default function Invitation({
                 className="object-cover"
               />
             </div>
-          </div>
+          </MaskReveal>
 
           {[data.bride, data.groom].map((p, i) => (
             <div key={p.name}>
@@ -611,31 +860,7 @@ export default function Invitation({
           <Orn>Our Story</Orn>
           <Title plain="Perjalanan" accent="kami" />
           <Sub>Bagian yang paling kami ingat dari jalan panjang ini</Sub>
-
-          <div className="relative pl-7">
-            <div
-              className="absolute bottom-2 left-[5px] top-2 w-px"
-              style={{ background: "linear-gradient(var(--i-accent), transparent)" }}
-            />
-            {data.story.map((s) => (
-              <div key={s.year} className="relative pb-7">
-                <span
-                  className="absolute -left-7 top-2 h-[11px] w-[11px] rounded-full border"
-                  style={{ background: "var(--i-panel)", borderColor: "var(--i-accent)" }}
-                />
-                <b
-                  className="mb-1 block text-[0.62rem] uppercase tracking-[0.26em]"
-                  style={{ color: "var(--i-accent)" }}
-                >
-                  {s.year}
-                </b>
-                <h5 className="mb-1 font-serif text-[1.3rem] font-normal">{s.title}</h5>
-                <p className="text-[0.89rem]" style={{ color: "var(--i-muted)" }}>
-                  {s.text}
-                </p>
-              </div>
-            ))}
-          </div>
+          <StoryTimeline story={data.story} />
         </Section>
 
         {/* Gallery */}
@@ -698,7 +923,7 @@ export default function Invitation({
 
         {/* Closing */}
         <Section className="relative overflow-hidden py-[clamp(72px,15vw,116px)] text-center">
-          <div className="absolute inset-0 z-0 opacity-30">
+          <Parallax speed={0.26} className="absolute inset-x-0 -inset-y-[14%] z-0 opacity-30">
             <Image
               src={unsplash(data.photos.closing, 800)}
               alt=""
@@ -706,7 +931,8 @@ export default function Invitation({
               sizes="(max-width: 520px) 100vw, 500px"
               className="object-cover"
             />
-          </div>
+          </Parallax>
+          <Ambient kind={t.ambient} />
           <div
             className="absolute inset-0 z-0"
             style={{
