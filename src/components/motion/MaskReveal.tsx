@@ -1,63 +1,78 @@
 "use client";
 
-import { motion, useReducedMotion, type Variants } from "motion/react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { motion, useInView, useReducedMotion } from "motion/react";
+import type { CSSProperties, ReactNode } from "react";
 
 type Props = {
   children: ReactNode;
   className?: string;
-  style?: React.CSSProperties;
+  style?: CSSProperties;
   delay?: number;
-  /** Direction the mask opens from. */
-  from?: "bottom" | "left";
 };
 
+const EASE = [0.16, 1, 0.3, 1] as const;
+
 /**
- * Photo reveal: the frame unmasks while the image inside settles back
- * from a slight zoom. Two counter-moving layers is what makes it read as
- * "unveiling" rather than "fading in".
+ * Photo reveal: a curtain slides up off the picture while the picture
+ * itself settles back from a slight zoom.
+ *
+ * The earlier version clipped the photo's own container from
+ * `inset(0 0 100%)` to open. That made *invisible* the resting state, so
+ * a single missed trigger left a blank hole where the couple should be —
+ * which is exactly what happened. Now the photograph is always painted at
+ * full opacity and never depends on an animation to exist; only the
+ * decorative curtain on top of it is animated, and a timer removes that
+ * curtain outright if it has not already retreated. The worst case is a
+ * photo that appears without ceremony, never one that fails to appear.
  */
-export default function MaskReveal({
-  children,
-  className,
-  style,
-  delay = 0,
-  from = "bottom",
-}: Props) {
+export default function MaskReveal({ children, className, style, delay = 0 }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+  const inView = useInView(ref, { once: true, amount: 0.2 });
+  const [curtain, setCurtain] = useState(true);
 
-  const closed =
-    from === "bottom" ? "inset(0% 0% 100% 0%)" : "inset(0% 100% 0% 0%)";
-
-  const mask: Variants = {
-    hidden: { clipPath: reduced ? "inset(0% 0% 0% 0%)" : closed },
-    show: {
-      clipPath: "inset(0% 0% 0% 0%)",
-      transition: { duration: reduced ? 0 : 1.25, delay, ease: [0.16, 1, 0.3, 1] },
-    },
-  };
-
-  const inner: Variants = {
-    hidden: { scale: reduced ? 1 : 1.22 },
-    show: {
-      scale: 1,
-      transition: { duration: reduced ? 0 : 1.6, delay, ease: [0.16, 1, 0.3, 1] },
-    },
-  };
+  useEffect(() => {
+    if (reduced) {
+      setCurtain(false);
+      return;
+    }
+    // Unmounting is a React state change, not an animation — it happens
+    // even if the animation loop is starved or the observer never fires.
+    const failsafe = window.setTimeout(() => setCurtain(false), 5000);
+    return () => window.clearTimeout(failsafe);
+  }, [reduced]);
 
   return (
-    <motion.div
-      data-reveal
-      className={className}
-      variants={mask}
-      initial="hidden"
-      whileInView="show"
-      viewport={{ once: true, amount: 0.25 }}
-      style={style}
-    >
-      <motion.div variants={inner} className="h-full w-full">
+    <div ref={ref} className={`relative ${className ?? ""}`} style={style}>
+      <motion.div
+        className="h-full w-full"
+        initial={reduced ? false : { scale: 1.14 }}
+        animate={{ scale: inView || !curtain ? 1 : 1.14 }}
+        transition={{ duration: reduced ? 0 : 1.5, delay, ease: EASE }}
+      >
         {children}
       </motion.div>
-    </motion.div>
+
+      {/*
+       * Deliberately not wrapped in AnimatePresence: an exit animation
+       * would make removal wait on the animation loop again, which is the
+       * very dependency this component exists to avoid. Plain conditional
+       * rendering means React tears the curtain out immediately.
+       */}
+      {curtain && !reduced && (
+        <motion.span
+          aria-hidden
+          className="absolute inset-0 origin-bottom"
+          style={{ background: "var(--i-panel)" }}
+          initial={{ scaleY: 1 }}
+          animate={{ scaleY: inView ? 0 : 1 }}
+          transition={{ duration: 1.05, delay, ease: EASE }}
+          onAnimationComplete={() => {
+            if (inView) setCurtain(false);
+          }}
+        />
+      )}
+    </div>
   );
 }

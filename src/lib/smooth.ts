@@ -68,6 +68,19 @@ export function setScrollLocked(next: boolean) {
     document.documentElement.style.overscrollBehavior = "";
     window.scrollTo(0, savedScrollY);
     instance?.start();
+
+    /*
+     * Scroll-linked animations measured their targets while the body was
+     * pinned, when the document had collapsed to viewport height — so every
+     * section read as "not reached yet" and sat at opacity 0. Restoring the
+     * position fires no scroll event when savedScrollY is already 0, so
+     * nothing ever re-measured and the page stayed blank until the guest
+     * scrolled. Nudge the listeners once layout has settled.
+     */
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+      window.dispatchEvent(new Event("scroll"));
+    });
   }
 }
 
