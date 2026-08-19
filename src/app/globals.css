@@ -351,6 +351,48 @@ html.lenis body {
   z-index: 1;
 }
 
+/*
+ * Ambient particles.
+ *
+ * Driven by CSS keyframes rather than Framer so the compositor owns them:
+ * a dozen JS-driven infinite animations were competing with scroll for
+ * main-thread time. Transform and opacity only — nothing that triggers
+ * layout or paint.
+ */
+@keyframes ambient-drift {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(var(--a-spin, 0deg));
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--a-peak, 0.4);
+  }
+  78% {
+    opacity: var(--a-peak, 0.4);
+  }
+  100% {
+    transform: translate3d(var(--a-drift, 0px), 118vh, 0) rotate(var(--a-turn, 0deg));
+    opacity: 0;
+  }
+}
+
+.ambient-bit {
+  position: absolute;
+  top: 0;
+  display: block;
+  animation-name: ambient-drift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  /* No will-change: browsers already promote an animated transform, and
+     hinting on two dozen elements just burns GPU memory on cheap phones. */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-bit {
+    display: none;
+  }
+}
+
 /* Invitation section ornament */
 .inv-orn {
   display: flex;

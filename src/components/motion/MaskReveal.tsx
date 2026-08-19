@@ -53,7 +53,7 @@ export default function MaskReveal({
       initial="hidden"
       whileInView="show"
       viewport={{ once: true, amount: 0.25 }}
-      style={{ ...style, willChange: "clip-path" }}
+      style={style}
     >
       <motion.div variants={inner} className="h-full w-full">
         {children}

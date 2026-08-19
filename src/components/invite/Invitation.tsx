@@ -157,17 +157,18 @@ function Section({
     offset: ["start end", "end start"],
   });
 
-  const smooth = useSpring(scrollYProgress, {
-    stiffness: 110,
-    damping: 30,
-    restDelta: 0.001,
-  });
-
+  /*
+   * No useSpring here, on purpose. Wrapping scroll progress in a spring
+   * gave every section its own continuously-running animation loop — ten
+   * sections meant ten extra loops per frame, which is what made scrolling
+   * stutter. Scroll position is already a smooth, frame-synced signal;
+   * reading it directly is both cheaper and more responsive.
+   */
   // Dim late and gently — a section is only faded once it is clearly on
   // its way out. Anything heavier reads as a rendering fault on a phone
   // in daylight rather than as depth.
-  const opacity = useTransform(smooth, [0, 0.14, 0.86, 1], [0, 1, 1, 0.55]);
-  const y = useTransform(smooth, [0, 1], drift ? [32, -32] : [0, 0]);
+  const opacity = useTransform(scrollYProgress, [0, 0.14, 0.86, 1], [0, 1, 1, 0.55]);
+  const y = useTransform(scrollYProgress, [0, 1], drift ? [32, -32] : [0, 0]);
 
   if (reduced) {
     return (
@@ -201,11 +202,10 @@ function Section({
 function StoryTimeline({ story }: { story: Inv["story"] }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll({
+  const { scrollYProgress: scaleY } = useScroll({
     target: ref,
     offset: ["start 82%", "end 65%"],
   });
-  const scaleY = useSpring(scrollYProgress, { stiffness: 90, damping: 26 });
 
   return (
     <div ref={ref} className="relative pl-7">
@@ -269,11 +269,11 @@ function FloatingButton({
       transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
       onClick={onClick}
       aria-label={label}
-      className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-70 flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur-sm ${
+      className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-70 flex h-12 w-12 items-center justify-center rounded-full border ${
         side === "right" ? "right-4" : "left-4"
       }`}
       style={{
-        background: "color-mix(in srgb, var(--i-panel) 92%, transparent)",
+        background: "var(--i-panel)",
         borderColor: "color-mix(in srgb, var(--i-accent) 45%, transparent)",
         color: "var(--i-accent)",
       }}
@@ -434,9 +434,9 @@ export default function Invitation({
           onClick={() => setDark((v) => !v)}
           aria-label={dark ? "Mode terang" : "Mode gelap"}
           aria-pressed={dark}
-          className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-[80] flex h-11 w-11 items-center justify-center rounded-full border text-[0.8rem] backdrop-blur-sm"
+          className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-[80] flex h-11 w-11 items-center justify-center rounded-full border text-[0.8rem]"
           style={{
-            background: "color-mix(in srgb, var(--i-panel) 88%, transparent)",
+            background: "var(--i-panel)",
             borderColor: "color-mix(in srgb, var(--i-fg) 20%, transparent)",
             color: "var(--i-fg)",
           }}
@@ -464,12 +464,21 @@ export default function Invitation({
       {/* ambient backdrop for column layouts */}
       {!isWide && (
         <div aria-hidden className="fixed inset-0 z-0 overflow-hidden">
-          <Image
-            src={unsplash(data.photos.cover, 1200)}
+          {/*
+           * A 64px-wide source stretched to fill the screen. The blur comes
+           * free from upscaling, so there is no filter for the GPU to
+           * recompute — the previous blur(40px) over a full-viewport image
+           * was the single most expensive thing on the page while scrolling.
+           * eslint-disable-next-line @next/next/no-img-element
+           */}
+          <img
+            src={unsplash(data.photos.cover, 64)}
             alt=""
-            fill
-            sizes="100vw"
-            className="scale-110 object-cover blur-2xl brightness-[.35] saturate-[.85]"
+            className="h-full w-full scale-110 object-cover"
+          />
+          <div
+            className="absolute inset-0"
+            style={{ background: "color-mix(in srgb, var(--i-bg) 76%, transparent)" }}
           />
         </div>
       )}
@@ -985,7 +994,8 @@ export default function Invitation({
               className="object-cover"
             />
           </Parallax>
-          <Ambient kind={t.ambient} />
+          {/* No Ambient here — the page-wide fixed layer already covers
+              this section, and two overlapping sets doubled the count. */}
           <div
             className="absolute inset-0 z-0"
             style={{
